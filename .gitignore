@@ -1,0 +1,70 @@
+# ---------------------------------------------------------------------------
+# Secrets / local config
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# ---------------------------------------------------------------------------
+# Virtualenv / conda environment
+# NOTE: this repo's root doubles as the conda prefix, so the interpreter,
+# stdlib and site-packages all live here. None of it belongs in git.
+# ---------------------------------------------------------------------------
+bin/
+lib/
+lib64/
+include/
+share/
+man/
+etc/
+ssl/
+conda-meta/
+compiler_compat/
+x86_64-conda-linux-gnu/
+x86_64-conda_cos7-linux-gnu/
+pyvenv.cfg
+.venv/
+venv/
+env/
+
+# ---------------------------------------------------------------------------
+# Generated / runtime artifacts
+# ---------------------------------------------------------------------------
+*.log
+*.pid
+*.db
+*.sqlite3
+*.xlsx
+*.xls
+*.csv
+downloads/
+tmp/
+
+# ---------------------------------------------------------------------------
+# Editors / OS
+# ---------------------------------------------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

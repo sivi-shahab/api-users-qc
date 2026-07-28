@@ -31,35 +31,3 @@ class Ticket(BaseModel):
 class TicketList(BaseModel):
     total: int
     items: List[Ticket]
-
-
-# class StatusQueueItem(BaseModel):
-#     tiket_id: str | None = None
-#     file_path: str | None = None
-#     julian_mis_date: str | None = None
-#     mis_date: str | None = None
-#     id: str
-#     prospect_id: str | None = None
-#     customer_id: str | None = None
-#     cust_name: str | None = None
-#     campaign: str | None = None
-#     agent_id: str | None = None
-#     status: int | None = None
-#     created_by: str | None = None
-#     created_time: datetime | None = None
-#     created_date: date | None = None
-#     recording_customer_id: str | None = None
-#     recording_created_time: datetime | None = None
-#     a_number: str | None = None
-#     context: str | None = None
-#     source_api: str | None = None
-#     load_date: date | None = None
-#     status_data: str | None = None
-#     error_message: str | None = None
-#     inserted_at: datetime | None = None
-#     processed_at: datetime | None = None
-
-
-# class StatusQueueList(BaseModel):
-#     total: int
-#     items: list[StatusQueueItem]

@@ -13,8 +13,11 @@ from .deps import get_db, get_current_user, oauth2_scheme, revoke
 from typing import Optional
 from sqlalchemy import text
 from math import ceil
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 import os
+import httpx
+# =============================================================================
+from datetime import date
 
 
 from jose import jwt, JWTError, ExpiredSignatureError
@@ -81,18 +84,7 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
     # expires_in yang sama dengan expiry token
     return TokenResponse(access_token=token, expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60)
 
-# @app.post("/auth/logout")
-# def logout(token: str = Depends(oauth2_scheme)):
-#     # optional revoke
-#     try:
-#         payload = jwt.decode(token, settings.JWT_SECRET, algorithms=["HS256"])
-#         jti = payload.get("jti")
-#         exp = datetime.fromtimestamp(payload["exp"])
-#         if jti:
-#             revoke(jti, exp)
-#     except JWTError:
-#         pass
-#     return {"message": "Logged out"}
+
 
 @app.post("/auth/logout")
 def logout(
@@ -138,201 +130,76 @@ SELECT
 FROM dashboard.recording_tms_api
 """
 
-# @app.get("/tickets-history")
-# def list_history_tickets(
-#     page: int = Query(1, ge=1, description="Nomor halaman (1-based)"),
-#     db: Session = Depends(get_db),
-# ):
-#     """
-#     Endpoint untuk tab History Data.
-#     - Mengembalikan SEMUA data dengan processed_at IS NOT NULL
-#     - Hanya menggunakan pagination (50 data per halaman)
-#     - TANPA fitur pencarian
-#     """
-#     PAGE_SIZE = 50
-#     offset = (page - 1) * PAGE_SIZE
 
-#     # Hanya tampilkan data yang sudah diproses
-#     where_clause = "WHERE processed_at IS NOT NULL"
-#     params = {"limit": PAGE_SIZE, "offset": offset}
+@app.get("/tickets-daily")
+def list_tickets_daily(
+    load_date: date = Query(None, description="Filter tanggal spesifik (YYYY-MM-DD). Kosong = kemarin (bila tak ada search)."),
+    tiket_id: str = Query(None, description="Cari tiket_id / id (substring, case-insensitive)."),
+    campaign: str = Query(None, description="Cari campaign (substring, case-insensitive)."),
+    page: int = Query(1, ge=1, description="Nomor halaman (1-based)"),
+    limit: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    offset = (page - 1) * limit
+    params = {"limit": limit, "offset": offset}
 
-#     # Query data
-#     sql_items = _BASE_SELECT + f"""
-#     {where_clause}
-#     ORDER BY processed_at DESC NULLS LAST
-#     LIMIT :limit OFFSET :offset
-#     """
+    conds = []
+    if load_date is not None:
+        conds.append("load_date::date = :ld")
+        params["ld"] = load_date
+    if tiket_id:
+        conds.append("(tiket_id ILIKE :tid OR id ILIKE :tid)")
+        params["tid"] = f"%{tiket_id}%"
+    if campaign:
+        conds.append("campaign ILIKE :camp")
+        params["camp"] = f"%{campaign}%"
 
-#     # Query total
-#     sql_count = f"SELECT COUNT(1) FROM dashboard.recording_tms_api {where_clause}"
+    if conds:
+        where_clause = "WHERE " + " AND ".join(conds)
+    else:
+        # Default: hanya load_date = KEMARIN (H-1) zona WIB.
+        where_clause = (
+            "WHERE load_date::date = "
+            "((now() AT TIME ZONE 'Asia/Jakarta')::date - 1)"
+        )
 
-#     items = db.execute(text(sql_items), params).mappings().all()
-#     total = db.execute(text(sql_count), params).scalar_one()
-#     total_pages = ceil(total / PAGE_SIZE) if total > 0 else 1
+    sql_items = f"""
+        SELECT
+            tiket_id, file_path, julian_mis_date, mis_date, id, prospect_id,
+            customer_id, cust_name, campaign, agent_id, status, created_by,
+            created_time, created_date, recording_customer_id,
+            recording_created_time, a_number, context, source_api, load_date,
+            status_data, error_message,
+            EXTRACT(EPOCH FROM inserted_at) AS inserted_at,
+            EXTRACT(EPOCH FROM processed_at) AS processed_at
+        FROM dashboard.recording_tms_api
+        {where_clause}
+        ORDER BY inserted_at DESC NULLS LAST
+        LIMIT :limit OFFSET :offset
+    """
+    sql_count = f"SELECT COUNT(1) FROM dashboard.recording_tms_api {where_clause}"
 
-#     return {
-#         "total": total,
-#         "total_pages": total_pages,
-#         "items": [dict(row) for row in items]
-#     }
+    items = db.execute(text(sql_items), params).mappings().all()
+    total = db.execute(text(sql_count), params).scalar_one()
+    total_pages = ceil(total / limit) if total > 0 else 1
 
+    formatted_items = []
+    for row in items:
+        d = dict(row)
+        if d.get("inserted_at") is not None:
+            d["inserted_at"] = int(d["inserted_at"])
+        if d.get("processed_at") is not None:
+            d["processed_at"] = int(d["processed_at"])
+        formatted_items.append(d)
 
-# @app.get("/tickets-history")
-# def list_history_tickets(
-#     page: int = Query(1, ge=1, description="Nomor halaman (1-based)"),
-#     db: Session = Depends(get_db),
-# ):
-#     """
-#     Endpoint untuk tab History Data.
-#     - Mengembalikan SEMUA data dengan processed_at IS NOT NULL
-#     - Hanya menggunakan pagination (50 data per halaman)
-#     - TANPA fitur pencarian
-#     """
-#     PAGE_SIZE = 50
-#     offset = (page - 1) * PAGE_SIZE
-
-#     # Query data dengan kolom spesifik dan order by inserted_at DESC
-#     sql_items = """
-#     SELECT tiket_id, file_path, julian_mis_date, mis_date, id, prospect_id, customer_id, cust_name, campaign, agent_id, status, created_by, created_time, created_date, recording_customer_id, recording_created_time, a_number, context, source_api, load_date, status_data, error_message, inserted_at, processed_at
-#     FROM dashboard.recording_tms_api 
-#     WHERE processed_at IS NOT NULL
-#     ORDER BY inserted_at DESC
-#     LIMIT :limit OFFSET :offset
-#     """
-
-#     # Query total count dengan filter yang sama
-#     sql_count = """
-#     SELECT COUNT(1) 
-#     FROM dashboard.recording_tms_api 
-#     WHERE processed_at IS NOT NULL
-#     """
-
-#     params = {"limit": PAGE_SIZE, "offset": offset}
-
-#     items = db.execute(text(sql_items), params).mappings().all()
-#     total = db.execute(text(sql_count)).scalar_one()
-#     total_pages = ceil(total / PAGE_SIZE) if total > 0 else 1
-
-#     return {
-#         "total": total,
-#         "total_pages": total_pages,
-#         "items": [dict(row) for row in items]
-#     }
-
-# @app.get("/tickets-history")
-# def list_history_tickets(
-#     page: int = Query(1, ge=1, description="Nomor halaman (1-based)"),
-#     db: Session = Depends(get_db),
-# ):
-#     PAGE_SIZE = 50
-#     offset = (page - 1) * PAGE_SIZE
-
-#     sql_items = """
-#     SELECT 
-#         tiket_id, file_path, julian_mis_date, mis_date, id, prospect_id, 
-#         customer_id, cust_name, campaign, agent_id, status, created_by, 
-#         created_time, created_date, recording_customer_id, recording_created_time, 
-#         a_number, context, source_api, load_date, status_data, error_message, 
-#         EXTRACT(EPOCH FROM inserted_at) as inserted_at,
-#         EXTRACT(EPOCH FROM processed_at) as processed_at
-#     FROM dashboard.recording_tms_api 
-#     WHERE processed_at IS NOT NULL
-#     ORDER BY inserted_at DESC
-#     LIMIT :limit OFFSET :offset
-#     """
-
-#     sql_count = """
-#     SELECT COUNT(1) 
-#     FROM dashboard.recording_tms_api 
-#     WHERE processed_at IS NOT NULL
-#     """
-
-#     params = {"limit": PAGE_SIZE, "offset": offset}
-
-#     items = db.execute(text(sql_items), params).mappings().all()
-#     total = db.execute(text(sql_count)).scalar_one()
-#     total_pages = ceil(total / PAGE_SIZE) if total > 0 else 1
-
-#     # Konversi dari decimal ke int untuk timestamp
-#     formatted_items = []
-#     for row in items:
-#         item_dict = dict(row)
-        
-#         # Konversi dari decimal ke int
-#         if item_dict.get('processed_at') is not None:
-#             item_dict['processed_at'] = int(item_dict['processed_at'])
-#         if item_dict.get('inserted_at') is not None:
-#             item_dict['inserted_at'] = int(item_dict['inserted_at'])
-            
-#         formatted_items.append(item_dict)
-
-#     return {
-#         "total": total,
-#         "total_pages": total_pages,
-#         "items": formatted_items
-#     }
-
-# @app.get("/tickets-history")
-# def list_history_tickets(
-#     page: int = Query(1, ge=1, description="Nomor halaman (1-based)"),
-#     q: str = Query(None, description="Pencarian berdasarkan ID"),
-#     db: Session = Depends(get_db),
-# ):
-#     PAGE_SIZE = 50
-#     offset = (page - 1) * PAGE_SIZE
-    
-#     # Base query dengan kondisi WHERE dinamis
-#     where_clause = ""
-#     params = {"limit": PAGE_SIZE, "offset": offset}
-    
-#     # Tambahkan kondisi pencarian jika parameter q ada
-#     if q:
-#         where_clause = "WHERE id ILIKE :search"
-#         params["search"] = f"%{q}%"
-    
-#     sql_items = f"""
-#     SELECT 
-#         tiket_id, file_path, julian_mis_date, mis_date, id, prospect_id, 
-#         customer_id, cust_name, campaign, agent_id, status, created_by, 
-#         created_time, created_date, recording_customer_id, recording_created_time, 
-#         a_number, context, source_api, load_date, status_data, error_message, 
-#         EXTRACT(EPOCH FROM inserted_at) as inserted_at,
-#         EXTRACT(EPOCH FROM processed_at) as processed_at
-#     FROM dashboard.recording_tms_api 
-#     {where_clause}
-#     ORDER BY inserted_at DESC
-#     LIMIT :limit OFFSET :offset
-#     """
-    
-#     sql_count = f"""
-#     SELECT COUNT(1) 
-#     FROM dashboard.recording_tms_api 
-#     {where_clause}
-#     """
-    
-#     items = db.execute(text(sql_items), params).mappings().all()
-#     total = db.execute(text(sql_count), params).scalar_one()
-#     total_pages = ceil(total / PAGE_SIZE) if total > 0 else 1
-    
-#     # Konversi dari decimal ke int untuk timestamp
-#     formatted_items = []
-#     for row in items:
-#         item_dict = dict(row)
-        
-#         # Konversi dari decimal ke int
-#         if item_dict.get('processed_at') is not None:
-#             item_dict['processed_at'] = int(item_dict['processed_at'])
-#         if item_dict.get('inserted_at') is not None:
-#             item_dict['inserted_at'] = int(item_dict['inserted_at'])
-            
-#         formatted_items.append(item_dict)
-    
-#     return {
-#         "total": total,
-#         "total_pages": total_pages,
-#         "items": formatted_items
-#     }
-
+    return {
+        "mode": "filtered" if conds else "yesterday",
+        "load_date": str(load_date) if load_date else None,
+        "page": page,
+        "total": total,
+        "total_pages": total_pages,
+        "items": formatted_items,
+    }
 @app.get("/tickets-history")
 def list_history_tickets(
     page: int = Query(1, ge=1, description="Nomor halaman (1-based)"),
@@ -485,9 +352,10 @@ def trigger_refresh(db: Session = Depends(get_db)):
 # -------------------------------------------------
 # QC RESULT LOG
 # -------------------------------------------------
-_N8N_WEBHOOK_BASE = "https://n8n.bankmega.local/webhook/de18e919-05ba-43b3-aa3a-d520faab7408"
- 
- 
+#_N8N_WEBHOOK_BASE = "https://n8n.bankmega.local/webhook/de18e919-05ba-43b3-aa3a-d520faab7408"
+
+# ✅ Lewat dashboard-vctx
+_N8N_WEBHOOK_BASE = "https://localhost/n8n-webhook/de18e919-05ba-43b3-aa3a-d520faab7408"
 @app.get("/qc-result-logs")
 def list_qc_result_logs(
     page: int = Query(1, ge=1, description="Nomor halaman (1-based)"),
@@ -541,11 +409,8 @@ def list_qc_result_logs(
         "items": items,
     }
 
-
-
-
 @app.get("/qc-result-logs/download")
-def download_qc_file(
+async def download_qc_file(
     nama_file: str = Query(
         ...,
         description="Nama file yang ingin diunduh, contoh: 20260405140408_scorecard.xlsx",
@@ -566,10 +431,50 @@ def download_qc_file(
             detail=f"File '{nama_file}' tidak ditemukan di qc_result_log",
         )
 
-    download_url = f"{_N8N_WEBHOOK_BASE}?nama_file={nama_file}"
+    n8n_url = f"{_N8N_WEBHOOK_BASE}?nama_file={nama_file}"
 
-    # Langsung redirect ke n8n — browser akan trigger download otomatis
-    return RedirectResponse(url=download_url, status_code=302)
+    async def stream_from_n8n():
+        async with httpx.AsyncClient(verify=False, timeout=300) as client:
+            async with client.stream("GET", n8n_url) as resp:
+                resp.raise_for_status()
+                async for chunk in resp.aiter_bytes():
+                    yield chunk
+
+    return StreamingResponse(
+        stream_from_n8n(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="{nama_file}"',
+        },
+    )
+
+
+# @app.get("/qc-result-logs/download")
+# def download_qc_file(
+#     nama_file: str = Query(
+#         ...,
+#         description="Nama file yang ingin diunduh, contoh: 20260405140408_scorecard.xlsx",
+#     ),
+#     db: Session = Depends(get_db),
+# ):
+#     sql_check = """
+#     SELECT nama_file, url_file
+#     FROM qc_tms.qc_result_log
+#     WHERE nama_file = :nama_file
+#     LIMIT 1
+#     """
+#     row = db.execute(text(sql_check), {"nama_file": nama_file}).mappings().first()
+
+#     if not row:
+#         raise HTTPException(
+#             status_code=404,
+#             detail=f"File '{nama_file}' tidak ditemukan di qc_result_log",
+#         )
+
+#     download_url = f"{_N8N_WEBHOOK_BASE}?nama_file={nama_file}"
+
+#     # Langsung redirect ke n8n — browser akan trigger download otomatis
+#     return RedirectResponse(url=download_url, status_code=302)
 
 
 @app.get("/health")
