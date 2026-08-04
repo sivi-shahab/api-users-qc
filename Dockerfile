@@ -14,10 +14,10 @@ RUN useradd -m -u 101 appuser && \
     chown -R appuser:appuser /pythonlibs
 
 # Work directory
-WORKDIR /app
+WORKDIR /data/api_user_qc
 
 # Prepare permission
-RUN chown -R appuser:appuser /app
+RUN chown -R appuser:appuser /data
 
 # Copy source code
 COPY --chown=appuser:appuser app ./app 
