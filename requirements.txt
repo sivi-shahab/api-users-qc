@@ -6,3 +6,4 @@ python-jose[cryptography]
 pydantic-settings
 psycopg2-binary
 pydantic-settings[dotenv]
+httpx
