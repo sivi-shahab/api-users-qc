@@ -18,18 +18,15 @@ ENV PATH="/pythonlibs/.venv/bin:$PATH"
 RUN useradd -m -u 101 appuser
 
 # Create virtual environment
-RUN mkdir -p /pythonlibs && \
-    chown -R appuser:appuser /pythonlibs
+RUN mkdir -p /pythonlibs
 RUN python -m venv /pythonlibs/.venv
+RUN chown -R appuser:appuser /pythonlibs
 
 # Work directory
 WORKDIR /data/api_user_qc
 
 # Prepare permission
 RUN chown -R appuser:appuser /data
-
-# Non-root BEFORE install
-USER appuser
 
 # Copy source code
 COPY --chown=appuser:appuser app ./app 
@@ -39,6 +36,7 @@ COPY --chown=appuser:appuser requirements.txt .
 USER appuser
 
 # Install dependency
+RUN pip install --upgrade pip
 RUN pip install --no-cache-dir \
     -r requirements.txt
 
