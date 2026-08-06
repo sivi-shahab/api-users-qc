@@ -1,4 +1,4 @@
-FROM python:3.11.15-slim
+FROM imageregistry.bankmegadev.com:5000/python/python:3.11.15-slim
 
 # Proxy
 ENV http_proxy=http://10.190.21.24:3128
