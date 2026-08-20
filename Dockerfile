@@ -23,10 +23,10 @@ RUN python -m venv /pythonlibs/.venv
 RUN chown -R appuser:appuser /pythonlibs
 
 # Work directory
-WORKDIR /data/api_user_qc
+WORKDIR /app
 
 # Prepare permission
-RUN chown -R appuser:appuser /data
+RUN chown -R appuser:appuser /app
 
 # Copy source code
 COPY --chown=appuser:appuser app ./app 
