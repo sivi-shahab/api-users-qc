@@ -115,19 +115,23 @@ def me(current: User = Depends(get_current_user)):
 # TICKETS
 # -------------------------------------------------
 _BASE_SELECT = """
-SELECT
-  julian_mis_date,
-  id,
-  tiket_id,
-  file_path,
-  campaign,
-  agent_id,
-  status::text AS status,
-  created_by,
-  created_time,
-  a_number,
-  context
-FROM dashboard.recording_tms_api
+
+select
+    r.julian_mis_date,
+    r.id,
+    r.tiket_id,
+    r.file_path,
+    --r.campaign,
+    c.name        AS campaign,
+    r.agent_id,
+    r.status::text AS status,
+    r.created_by,
+    r.created_time,
+    r.a_number,
+    r.context
+FROM dashboard.recording_tms_api r
+JOIN public.tms_prospect_campaign c
+    ON c.code = r.campaign
 """
 
 
