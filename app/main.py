@@ -145,7 +145,8 @@ def list_tickets_daily(
 
     conds = []
     if load_date is not None:
-        conds.append("load_date::date = :ld")
+        # Range (sargable) agar index load_date bisa dipakai, bukan load_date::date
+        conds.append("load_date >= :ld AND load_date < (CAST(:ld AS date) + 1)")
         params["ld"] = load_date
     if tiket_id:
         conds.append("(tiket_id ILIKE :tid OR id ILIKE :tid)")
@@ -159,8 +160,8 @@ def list_tickets_daily(
     else:
         # Default: hanya load_date = KEMARIN (H-1) zona WIB.
         where_clause = (
-            "WHERE load_date::date = "
-            "((now() AT TIME ZONE 'Asia/Jakarta')::date - 1)"
+            "WHERE load_date >= ((now() AT TIME ZONE 'Asia/Jakarta')::date - 1) "
+            "AND load_date < (now() AT TIME ZONE 'Asia/Jakarta')::date"
         )
 
     sql_items = f"""
@@ -174,7 +175,7 @@ def list_tickets_daily(
             EXTRACT(EPOCH FROM processed_at) AS processed_at
         FROM dashboard.recording_tms_api
         {where_clause}
-        ORDER BY inserted_at DESC NULLS LAST
+        ORDER BY recording_tms_api.inserted_at DESC NULLS LAST
         LIMIT :limit OFFSET :offset
     """
     sql_count = f"SELECT COUNT(1) FROM dashboard.recording_tms_api {where_clause}"
@@ -228,7 +229,7 @@ def list_history_tickets(
         EXTRACT(EPOCH FROM processed_at) as processed_at
     FROM dashboard.recording_tms_api 
     {where_clause}
-    ORDER BY inserted_at DESC
+    ORDER BY recording_tms_api.inserted_at DESC
     LIMIT :limit OFFSET :offset
     """
     

@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     # WAJIB: tidak ada default SQLite
     DATABASE_URL: str = Field(..., description="SQLAlchemy URL, e.g. postgresql+psycopg2://...")
 
-    CORS_ORIGINS: str = ["*"]
+    CORS_ORIGINS: str = "*"
 
     @property
     def cors_origins(self) -> List[str]:
