@@ -14,7 +14,6 @@ from typing import Optional
 from sqlalchemy import text
 from math import ceil
 from fastapi.responses import RedirectResponse, StreamingResponse
-import os
 import httpx
 # =============================================================================
 from datetime import date
@@ -64,7 +63,6 @@ def _extract_bearer(authorization: Optional[str]) -> Optional[str]:
 
 @app.on_event("startup")
 def on_startup():
-    print("[startup] DATABASE_URL:", os.getenv("DATABASE_URL"))
     with SessionLocal() as db:
         ensure_seed(db)
 
