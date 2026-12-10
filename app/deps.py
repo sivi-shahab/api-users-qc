@@ -36,7 +36,6 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         payload = jwt.decode(token, settings.JWT_SECRET, algorithms=["HS256"])
         nip = payload.get("sub")
         jti = payload.get("jti")
-        exp_ts = payload.get("exp")
         if not nip or not jti or is_revoked(jti):
             raise exc
     except JWTError:

@@ -81,7 +81,7 @@ cp .env.example .env
 | `JWT_ALG` | no | `HS256` | |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | no | `60` | Also returned as `expires_in` (seconds) |
 | `DATABASE_URL` | yes | — | Must be `postgresql://` or `postgresql+psycopg2://`; a validator rejects anything else, so there is no SQLite fallback |
-| `CORS_ORIGINS` | no | `*` | Parsed by `Settings.cors_origins` but **currently unused** — see caveats |
+| `CORS_ORIGINS` | no | `*` | Comma-separated origins, read via `Settings.cors_origin_list` into `CORSMiddleware`. Set it explicitly in prod: `*` with credentials is too open |
 
 The app fails fast at import time if `JWT_SECRET` or `DATABASE_URL` are missing.
 
@@ -232,9 +232,6 @@ rediscovered the hard way:
 - **Ticket endpoints are unauthenticated.** `get_current_user` is commented out on
   `/tickets` and `/tickets/{tiket_id}`, and was never added to `/tickets-daily`,
   `/tickets-history`, or the QC endpoints.
-- **CORS origins are hardcoded** in `main.py` rather than read from
-  `settings.cors_origins`; two of the three entries have trailing slashes, which do
-  not match browser `Origin` headers. `.env`'s `CORS_ORIGINS` has no effect.
 - **`_N8N_WEBHOOK_BASE` points at `https://localhost/n8n-webhook/…`** and is fetched
   with `verify=False`, so TLS verification is disabled on that hop.
 - **Revocation is in-memory** — it does not survive restarts and does not work across

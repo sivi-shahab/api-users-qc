@@ -22,6 +22,8 @@ from datetime import date
 from jose import jwt, JWTError, ExpiredSignatureError
 
 
+PAGE_DESC = "Nomor halaman (1-based)"
+
 app = FastAPI(title="Auth API (NIP/Password)")
 
 # DB init
@@ -31,12 +33,10 @@ Base.metadata.create_all(bind=engine)
 print("masuk cors")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000/","http://10.158.32.26:3000", "https://dashboard-vctx.bankmega.local/"],               # <— ini kuncinya
-    #allow_origins=["*"],
+    allow_origins=settings.cors_origin_list,  # dari env CORS_ORIGINS (dipisah koma)
     allow_credentials=True,                            # true jika pakai cookie/session
     allow_methods=["*"],
     allow_headers=["*"],
-    # expose_headers=["content-disposition"],            # opsional
     max_age=600,
 )
 print(app)
@@ -55,11 +55,6 @@ def _extract_bearer(authorization: Optional[str]) -> Optional[str]:
     if len(parts) == 2 and parts[0].lower() == "bearer":
         return parts[1]
     return None
-
-# @app.on_event("startup")
-# def on_startup():
-#     db = next(get_db())
-#     ensure_seed(db)
 
 @app.on_event("startup")
 def on_startup():
@@ -134,7 +129,7 @@ def list_tickets_daily(
     load_date: date = Query(None, description="Filter tanggal spesifik (YYYY-MM-DD). Kosong = kemarin (bila tak ada search)."),
     tiket_id: str = Query(None, description="Cari tiket_id / id (substring, case-insensitive)."),
     campaign: str = Query(None, description="Cari campaign (substring, case-insensitive)."),
-    page: int = Query(1, ge=1, description="Nomor halaman (1-based)"),
+    page: int = Query(1, ge=1, description=PAGE_DESC),
     limit: int = Query(50, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
@@ -201,7 +196,7 @@ def list_tickets_daily(
     }
 @app.get("/tickets-history")
 def list_history_tickets(
-    page: int = Query(1, ge=1, description="Nomor halaman (1-based)"),
+    page: int = Query(1, ge=1, description=PAGE_DESC),
     q: str = Query(None, description="Pencarian berdasarkan ID"),
     db: Session = Depends(get_db),
 ):
@@ -299,19 +294,6 @@ def search_tickets_by_id(
     )
 
 
-# @app.post("/api/refresh")
-# def trigger_refresh(db: Session = Depends(get_db)):
-#     """
-#     Endpoint ini hanya memastikan bahwa:
-#     - Tidak ada cache di lapisan aplikasi
-#     - Koneksi DB membaca data terbaru
-#     - Frontend bisa ambil data fresh setelah ini
-#     """
-#     # Opsional: lakukan query ringan untuk pastikan koneksi aktif
-#     db.execute(text("SELECT 1")).scalar_one()    
-#     return {"message": "Refresh selesai. Data terbaru siap diambil."}
-
-
 @app.post("/api/refresh")
 def trigger_refresh(db: Session = Depends(get_db)):
     """
@@ -357,7 +339,7 @@ def trigger_refresh(db: Session = Depends(get_db)):
 _N8N_WEBHOOK_BASE = "https://localhost/n8n-webhook/de18e919-05ba-43b3-aa3a-d520faab7408"
 @app.get("/qc-result-logs")
 def list_qc_result_logs(
-    page: int = Query(1, ge=1, description="Nomor halaman (1-based)"),
+    page: int = Query(1, ge=1, description=PAGE_DESC),
     limit: int = Query(50, ge=1, le=200, description="Jumlah data per halaman"),
     q: str = Query(None, description="Pencarian berdasarkan nama_file (case-insensitive)"),
     db: Session = Depends(get_db),
@@ -446,34 +428,6 @@ async def download_qc_file(
             "Content-Disposition": f'attachment; filename="{nama_file}"',
         },
     )
-
-
-# @app.get("/qc-result-logs/download")
-# def download_qc_file(
-#     nama_file: str = Query(
-#         ...,
-#         description="Nama file yang ingin diunduh, contoh: 20260405140408_scorecard.xlsx",
-#     ),
-#     db: Session = Depends(get_db),
-# ):
-#     sql_check = """
-#     SELECT nama_file, url_file
-#     FROM qc_tms.qc_result_log
-#     WHERE nama_file = :nama_file
-#     LIMIT 1
-#     """
-#     row = db.execute(text(sql_check), {"nama_file": nama_file}).mappings().first()
-
-#     if not row:
-#         raise HTTPException(
-#             status_code=404,
-#             detail=f"File '{nama_file}' tidak ditemukan di qc_result_log",
-#         )
-
-#     download_url = f"{_N8N_WEBHOOK_BASE}?nama_file={nama_file}"
-
-#     # Langsung redirect ke n8n — browser akan trigger download otomatis
-#     return RedirectResponse(url=download_url, status_code=302)
 
 
 @app.get("/health")
