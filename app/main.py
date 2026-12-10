@@ -9,12 +9,10 @@ from .database import Base, engine, SessionLocal
 from .models import User
 from .schemas import LoginRequest, TokenResponse, MeResponse, Ticket, TicketList
 from .security import verify_password, create_access_token
-from .deps import get_db, get_current_user, oauth2_scheme, revoke
+from .deps import get_db, get_current_user, oauth2_scheme, revoke, require_admin
 from typing import Optional
 from sqlalchemy import text
 from math import ceil
-from fastapi.responses import RedirectResponse, StreamingResponse
-import httpx
 # =============================================================================
 from datetime import date
 
@@ -61,11 +59,10 @@ def on_startup():
     with SessionLocal() as db:
         ensure_seed(db)
 
-@app.post("/admin/reseed")  # lindungi di prod (auth/IP allowlist)
-def admin_reseed():
-    with SessionLocal() as db:
-        info = ensure_seed(db)
-    return {"ok": True, **info}
+@app.post("/admin/reseed")
+def admin_reseed(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Tambahkan user SEED yang belum ada. Hanya untuk NIP di env ADMIN_NIPS."""
+    return {"ok": True, **ensure_seed(db)}
 
 @app.post("/auth/login", response_model=TokenResponse)
 def login(req: LoginRequest, db: Session = Depends(get_db)):
@@ -333,10 +330,6 @@ def trigger_refresh(db: Session = Depends(get_db)):
 # -------------------------------------------------
 # QC RESULT LOG
 # -------------------------------------------------
-#_N8N_WEBHOOK_BASE = "https://n8n.bankmega.local/webhook/de18e919-05ba-43b3-aa3a-d520faab7408"
-
-# ✅ Lewat dashboard-vctx
-_N8N_WEBHOOK_BASE = "https://localhost/n8n-webhook/de18e919-05ba-43b3-aa3a-d520faab7408"
 @app.get("/qc-result-logs")
 def list_qc_result_logs(
     page: int = Query(1, ge=1, description=PAGE_DESC),
@@ -389,46 +382,6 @@ def list_qc_result_logs(
         "limit": PAGE_SIZE,
         "items": items,
     }
-
-@app.get("/qc-result-logs/download")
-async def download_qc_file(
-    nama_file: str = Query(
-        ...,
-        description="Nama file yang ingin diunduh, contoh: 20260405140408_scorecard.xlsx",
-    ),
-    db: Session = Depends(get_db),
-):
-    sql_check = """
-    SELECT nama_file, url_file
-    FROM qc_tms.qc_result_log
-    WHERE nama_file = :nama_file
-    LIMIT 1
-    """
-    row = db.execute(text(sql_check), {"nama_file": nama_file}).mappings().first()
-
-    if not row:
-        raise HTTPException(
-            status_code=404,
-            detail=f"File '{nama_file}' tidak ditemukan di qc_result_log",
-        )
-
-    n8n_url = f"{_N8N_WEBHOOK_BASE}?nama_file={nama_file}"
-
-    async def stream_from_n8n():
-        async with httpx.AsyncClient(verify=False, timeout=300) as client:
-            async with client.stream("GET", n8n_url) as resp:
-                resp.raise_for_status()
-                async for chunk in resp.aiter_bytes():
-                    yield chunk
-
-    return StreamingResponse(
-        stream_from_n8n(),
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={
-            "Content-Disposition": f'attachment; filename="{nama_file}"',
-        },
-    )
-
 
 @app.get("/health")
 def health():

@@ -17,9 +17,16 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: str = "*"
 
+    # NIP yang boleh memanggil endpoint /admin/* (dipisah koma). Kosong = tidak ada.
+    ADMIN_NIPS: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def admin_nip_set(self) -> set[str]:
+        return {n.strip() for n in self.ADMIN_NIPS.split(",") if n.strip()}
 
     @model_validator(mode="after")
     def _check_db_url(self):

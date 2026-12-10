@@ -44,3 +44,9 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
     if not user:
         raise exc
     return user
+
+
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    if user.nip not in settings.admin_nip_set:
+        raise HTTPException(status_code=403, detail="Khusus admin")
+    return user

@@ -24,69 +24,31 @@ SEED = [
 
 ]
 
-def _build_rows() -> list[dict]:
+def _missing_rows(db: Session) -> list[dict]:
+    """Baris SEED yang NIP-nya belum ada di DB (hanya ini yang di-hash)."""
+    existing = set(db.execute(select(User.nip)).scalars().all())
     return [{
         "nip": r["nip"].strip(),
         "name": r["name"].strip(),
         "password_hash": hash_password(r["tms2"]),
-    } for r in SEED]
-
-
-def _upsert_postgres(db: Session, rows: list[dict]) -> dict:
-    """Postgres: INSERT ... ON CONFLICT (nip) DO UPDATE."""
-    stmt = pg_insert(User).values(rows)
-    # PAKAI stmt.excluded.*, bukan insert.excluded.*
-    stmt = stmt.on_conflict_do_update(
-        index_elements=[User.nip],  # pastikan ada unique/PK di kolom nip
-        set_={
-            "name": stmt.excluded.name,
-            "password_hash": stmt.excluded.password_hash,
-        },
-    )
-    result = db.execute(stmt)
-    db.commit()
-    affected = getattr(result, "rowcount", None)
-    return {"affected": affected, "seed_count": len(rows), "dialect": "postgresql"}
-
-
-def _update_user(user: User, row: dict) -> bool:
-    """Samakan name & password_hash; True jika ada perubahan."""
-    if user.name == row["name"] and user.password_hash == row["password_hash"]:
-        return False
-    user.name = row["name"]
-    user.password_hash = row["password_hash"]
-    return True
-
-
-def _upsert_generic(db: Session, rows: list[dict], dialect: str) -> dict:
-    """Fallback non-Postgres: update-or-insert manual (idempoten)."""
-    existing = set(db.execute(select(User.nip)).scalars().all())
-
-    to_add, changed = [], 0
-    for r in rows:
-        user = db.query(User).filter(User.nip == r["nip"]).first() if r["nip"] in existing else None
-        if user is None:
-            # NIP belum ada (atau hilang karena race): insert
-            to_add.append(User(**r))
-        elif _update_user(user, r):
-            changed += 1
-
-    if to_add:
-        db.add_all(to_add)
-    if to_add or changed:
-        db.commit()
-
-    return {"inserted": len(to_add), "updated": changed, "seed_count": len(rows), "dialect": dialect}
+    } for r in SEED if r["nip"].strip() not in existing]
 
 
 def ensure_seed(db: Session) -> dict:
-    """Upsert SEED:
-       - Insert jika NIP belum ada
-       - Update name & password_hash jika NIP sudah ada
-       Catatan: butuh UNIQUE/PK di kolom User.nip untuk Postgres upsert.
+    """Seed sekali: insert user SEED yang NIP-nya belum ada.
+       User yang sudah ada TIDAK diubah (nama/password tetap seperti di DB).
     """
-    rows = _build_rows()
     dialect = db.bind.dialect.name if db.bind is not None else ""
-    if dialect == "postgresql":
-        return _upsert_postgres(db, rows)
-    return _upsert_generic(db, rows, dialect)
+    rows = _missing_rows(db)
+    if rows:
+        if dialect == "postgresql":
+            # DO NOTHING: aman bila beberapa replika start bersamaan
+            stmt = pg_insert(User).values(rows).on_conflict_do_nothing(index_elements=[User.nip])
+            inserted = db.execute(stmt).rowcount
+        else:
+            db.add_all(User(**r) for r in rows)
+            inserted = len(rows)
+        db.commit()
+    else:
+        inserted = 0
+    return {"inserted": inserted, "seed_count": len(SEED), "dialect": dialect}

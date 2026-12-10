@@ -1,8 +1,8 @@
 # API Users QC
 
 FastAPI service backing the VCTX QC dashboard. It provides NIP/password login with
-JWT tokens, read access to call-recording ticket data, and access to QC scorecard
-result files (proxied from an n8n webhook).
+JWT tokens, read access to call-recording ticket data, and a listing of QC scorecard
+result files.
 
 Runs in production as the `api-users-qc` systemd unit on **port 8008**.
 
@@ -25,7 +25,7 @@ Runs in production as the `api-users-qc` systemd unit on **port 8008**.
 ## Architecture
 
 ```
-Browser (dashboard-vctx)
+Browser (QC frontend)
         │
         │  HTTPS
         ▼
@@ -35,20 +35,16 @@ Browser (dashboard-vctx)
 │                       │        │   dashboard.recording_   │
 │  - JWT auth           │        │     tms_api              │
 │  - ticket queries     │        │   qc_tms.qc_result_log   │
-│  - QC file download   │        └──────────────────────────┘
-└───────────┬───────────┘
-            │ HTTP stream (httpx)
-            ▼
-   n8n webhook (scorecard .xlsx files)
+│  - QC result listing  │        └──────────────────────────┘
+└───────────────────────┘
 ```
 
 Three concerns live in one app:
 
-1. **Auth** — users are seeded into `dashboard.users_qc` at startup; login returns a
+1. **Auth** — missing seed users are inserted into `dashboard.users_qc` at startup; login returns a
    short-lived HS256 JWT. Logout revokes the token's `jti` in an in-process dict.
 2. **Tickets** — raw SQL reads over `dashboard.recording_tms_api`, paginated.
-3. **QC results** — lists rows from `qc_tms.qc_result_log` and streams the matching
-   `.xlsx` through from n8n so the browser never talks to n8n directly.
+3. **QC results** — lists rows from `qc_tms.qc_result_log`.
 
 ## Project layout
 
@@ -60,8 +56,8 @@ Three concerns live in one app:
 | `app/models.py` | `User` ORM model → `dashboard.users_qc` |
 | `app/schemas.py` | Pydantic request/response models |
 | `app/security.py` | bcrypt hashing, JWT creation |
-| `app/deps.py` | `get_db`, `get_current_user`, in-memory revocation list |
-| `app/seed.py` | Hardcoded user list + idempotent upsert |
+| `app/deps.py` | `get_db`, `get_current_user`, `require_admin`, in-memory revocation list |
+| `app/seed.py` | Hardcoded initial user list, inserted once (existing users untouched) |
 | `requirements.txt` | Python dependencies |
 
 Everything else at the repo root (`bin/`, `lib/`, `include/`, `share/`,
@@ -82,6 +78,7 @@ cp .env.example .env
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | no | `60` | Also returned as `expires_in` (seconds) |
 | `DATABASE_URL` | yes | — | Must be `postgresql://` or `postgresql+psycopg2://`; a validator rejects anything else, so there is no SQLite fallback |
 | `CORS_ORIGINS` | no | `*` | Comma-separated origins, read via `Settings.cors_origin_list` into `CORSMiddleware`. Set it explicitly in prod: `*` with credentials is too open |
+| `ADMIN_NIPS` | no | empty | Comma-separated NIPs allowed to call `/admin/*`. Empty disables those endpoints |
 
 The app fails fast at import time if `JWT_SECRET` or `DATABASE_URL` are missing.
 
@@ -96,7 +93,8 @@ uvicorn app.main:app --reload --port 8008
 Interactive docs: <http://localhost:8008/docs> · Health check: `GET /health`
 
 On startup the app runs `Base.metadata.create_all()` and then `ensure_seed()`, which
-upserts the users in `app/seed.py`.
+inserts the users in `app/seed.py` whose NIP is not in the table yet. Existing users
+(and any password they changed) are never overwritten.
 
 ## Deployment
 
@@ -208,13 +206,11 @@ row count. Always returns `200` — failures come back as `{"status": "error", "
 → `{total, total_pages, page, limit, items[]}` with
 `{create_at, tanggal_data, nama_file, url_file}`, newest first.
 
-### `GET /qc-result-logs/download`
-`nama_file` (required, exact). Verifies the row exists in `qc_tms.qc_result_log`,
-then streams the file from the n8n webhook as an `.xlsx` attachment. `404` if the
-file is not registered.
-
-### `POST /admin/reseed`
-Re-runs `ensure_seed()`. **Unauthenticated** — see caveats.
+### `POST /admin/reseed` 🔒
+Re-runs `ensure_seed()` (inserts missing seed users only) →
+`{ok, inserted, seed_count, dialect}`. Requires a bearer token whose NIP is listed in
+`ADMIN_NIPS`: `401` without a valid token, `403` for non-admins. With `ADMIN_NIPS`
+empty (the default) nobody can call it.
 
 🔒 = requires a bearer token.
 
@@ -223,17 +219,12 @@ Re-runs `ensure_seed()`. **Unauthenticated** — see caveats.
 These are real characteristics of the current code, listed so they aren't
 rediscovered the hard way:
 
-- **`POST /admin/reseed` has no auth.** Anyone who can reach port 8008 can reset
-  every user's password to the hardcoded seed value. Its own comment says "lindungi
-  di prod". Put it behind auth or an IP allowlist.
-- **Plaintext passwords are committed in `app/seed.py`** and re-applied on every
-  startup, so a user's password reverts to the seed value each restart. Real
-  password management needs to move out of source.
+- **Plaintext initial passwords are committed in `app/seed.py`** (and in git
+  history). They are only used to create missing users, but anyone with repo access
+  can read them; users who never changed theirs are exposed.
 - **Ticket endpoints are unauthenticated.** `get_current_user` is commented out on
   `/tickets` and `/tickets/{tiket_id}`, and was never added to `/tickets-daily`,
   `/tickets-history`, or the QC endpoints.
-- **`_N8N_WEBHOOK_BASE` points at `https://localhost/n8n-webhook/…`** and is fetched
-  with `verify=False`, so TLS verification is disabled on that hop.
 - **Revocation is in-memory** — it does not survive restarts and does not work across
   workers. A shared store (Redis, or a DB table) is needed for multi-worker use.
 - **`@app.on_event("startup")` is deprecated** in current FastAPI; the lifespan
