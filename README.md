@@ -194,6 +194,13 @@ Same row shape, no date defaulting, fixed page size of **50**.
 `id` (**required** substring), `limit` (1–100, default 10), `offset` (default 0).
 Returns the trimmed `Ticket` shape → `{total, items[]}`, ordered by `created_time DESC`.
 
+### `GET /ticket-recording`
+`id` (**required**, exact match, repeatable: `?id=A&id=B`, max 100). Returns every
+distinct `file_path` per `id`, so an `id` with several `tiket_id`s lists all of them →
+`{total, items: [{id, recordings: [{tiket_id, file_path}]}]}`. Rows with an empty
+`file_path` are skipped; an `id` with no recording still appears with `recordings: []`.
+Unauthenticated, like the other ticket endpoints.
+
 ### `GET /tickets/{tiket_id}`
 Exact match on `tiket_id`. → `Ticket`, or `404` if not found.
 

@@ -28,6 +28,18 @@ class Ticket(BaseModel):
     a_number: Optional[str] = None
     context: Optional[str] = None
 
+class Recording(BaseModel):
+    tiket_id: Optional[str] = None
+    file_path: str
+
+class TicketRecordings(BaseModel):
+    id: str
+    recordings: List[Recording]
+
+class TicketRecordingList(BaseModel):
+    total: int  # jumlah file_path seluruhnya
+    items: List[TicketRecordings]
+
 class TicketList(BaseModel):
     total: int
     items: List[Ticket]

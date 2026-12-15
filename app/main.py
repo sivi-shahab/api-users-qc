@@ -7,11 +7,11 @@ from pydantic import BaseModel
 from .settings import settings
 from .database import Base, engine, SessionLocal
 from .models import User
-from .schemas import LoginRequest, TokenResponse, MeResponse, Ticket, TicketList
+from .schemas import LoginRequest, TokenResponse, MeResponse, Ticket, TicketList, TicketRecordingList
 from .security import verify_password, create_access_token
 from .deps import get_db, get_current_user, oauth2_scheme, revoke, require_admin
-from typing import Optional
-from sqlalchemy import text
+from typing import List, Optional
+from sqlalchemy import text, bindparam
 from math import ceil
 # =============================================================================
 from datetime import date
@@ -288,6 +288,38 @@ def search_tickets_by_id(
     return TicketList(
         total=total,
         items=[Ticket(**m) for m in items]
+    )
+
+
+@app.get("/ticket-recording", response_model=TicketRecordingList)
+def get_ticket_recordings(
+    id: List[str] = Query(
+        ..., min_length=1, max_length=100,
+        description="id yang dicari (persis). Boleh diulang: ?id=A&id=B. "
+                    "Satu id bisa punya banyak tiket_id; semua file_path-nya dikembalikan.",
+    ),
+    db: Session = Depends(get_db),
+):
+    ids = list(dict.fromkeys(i.strip() for i in id if i.strip()))  # unik, urutan tetap
+    if not ids:
+        raise HTTPException(status_code=422, detail="id tidak boleh kosong")
+
+    stmt = text("""
+        SELECT DISTINCT id, tiket_id, file_path
+        FROM dashboard.recording_tms_api
+        WHERE id IN :ids
+          AND file_path IS NOT NULL AND file_path <> ''
+        ORDER BY id, tiket_id
+    """).bindparams(bindparam("ids", expanding=True))
+    rows = db.execute(stmt, {"ids": ids}).mappings().all()
+
+    grouped: dict = {i: [] for i in ids}  # id tanpa rekaman tetap muncul (list kosong)
+    for r in rows:
+        grouped[r["id"]].append({"tiket_id": r["tiket_id"], "file_path": r["file_path"]})
+
+    return TicketRecordingList(
+        total=len(rows),
+        items=[{"id": i, "recordings": recs} for i, recs in grouped.items()],
     )
 
 
