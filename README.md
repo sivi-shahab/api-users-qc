@@ -79,6 +79,10 @@ cp .env.example .env
 | `DATABASE_URL` | yes | — | Must be `postgresql://` or `postgresql+psycopg2://`; a validator rejects anything else, so there is no SQLite fallback |
 | `CORS_ORIGINS` | no | `*` | Comma-separated origins, read via `Settings.cors_origin_list` into `CORSMiddleware`. Set it explicitly in prod: `*` with credentials is too open |
 | `ADMIN_NIPS` | no | empty | Comma-separated NIPs allowed to call `/admin/*`. Empty disables those endpoints |
+| `RECORDING_REMOTE_HOST` / `RECORDING_REMOTE_USER` / `RECORDING_SSH_KEY` | no | empty | Server rekaman & SSH key untuk `app/recording.py`; kosong = fungsi mengembalikan error `not_configured` |
+| `RECORDING_OUT_DIR` | no | `/data/tmp` | Tujuan file `{tiket_id}.wav`. Di k8s mount volume yang writable uid 10001 |
+| `RECORDING_WAV_SR` / `RECORDING_WAV_AC` | no | `16000` / `1` | Format WAV hasil ffmpeg |
+| `RECORDING_SCP_RETRIES` / `RECORDING_TIMEOUT_SEC` / `RECORDING_MIN_DURATION_SEC` | no | `2` / `120` / `0.5` | Retry scp, timeout per proses, durasi minimum (butuh ffprobe) |
 
 The app fails fast at import time if `JWT_SECRET` or `DATABASE_URL` are missing.
 

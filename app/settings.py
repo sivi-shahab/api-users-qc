@@ -17,6 +17,17 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: str = "*"
 
+    # Pengambilan rekaman (app/recording.py): SCP .gsm dari server rekaman -> .wav
+    RECORDING_REMOTE_HOST: str = ""
+    RECORDING_REMOTE_USER: str = ""
+    RECORDING_SSH_KEY: str = ""            # path private key (k8s Secret mount)
+    RECORDING_OUT_DIR: str = "/data/tmp"   # tujuan file .wav
+    RECORDING_WAV_SR: int = 16000
+    RECORDING_WAV_AC: int = 1
+    RECORDING_SCP_RETRIES: int = 2         # total percobaan = retries + 1
+    RECORDING_TIMEOUT_SEC: int = 120       # per proses scp / ffmpeg
+    RECORDING_MIN_DURATION_SEC: float = 0.5  # butuh ffprobe
+
     # NIP yang boleh memanggil endpoint /admin/* (dipisah koma). Kosong = tidak ada.
     ADMIN_NIPS: str = ""
 
