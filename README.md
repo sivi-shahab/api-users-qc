@@ -205,6 +205,17 @@ distinct `file_path` per `id`, so an `id` with several `tiket_id`s lists all of 
 `file_path` are skipped; an `id` with no recording still appears with `recordings: []`.
 Unauthenticated, like the other ticket endpoints.
 
+### `POST /ticket-recording/{id}` 🔒
+Fetches every recording of `id`: for each distinct `(tiket_id, file_path)` it SCPs the
+`.gsm` from the recording server, converts it with ffmpeg and stores
+`RECORDING_OUT_DIR/{tiket_id}.wav` (default `/data/tmp`; `{tiket_id}_1.wav`,
+`{tiket_id}_2.wav`, … when one `tiket_id` has several files). Idempotent: a valid
+existing WAV is not fetched again. Up to 4 files run in parallel, max 20 per request.
+→ `{id, total, succeeded, failed, recordings: [{tiket_id, file_path, ok, wav_path, error, detail}]}`.
+`200` if at least one file succeeded (check `ok` per item), `502` if all failed,
+`404` if the `id` has no recording, `413` if more than 20, `401` without a token.
+Needs `RECORDING_*` env (see Configuration) and a writable `RECORDING_OUT_DIR`.
+
 ### `GET /tickets/{tiket_id}`
 Exact match on `tiket_id`. → `Ticket`, or `404` if not found.
 

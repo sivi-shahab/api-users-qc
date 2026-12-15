@@ -40,6 +40,21 @@ class TicketRecordingList(BaseModel):
     total: int  # jumlah file_path seluruhnya
     items: List[TicketRecordings]
 
+class RecordingFile(BaseModel):
+    tiket_id: Optional[str] = None
+    file_path: str
+    ok: bool
+    wav_path: Optional[str] = None   # lokasi .wav di RECORDING_OUT_DIR bila ok
+    error: Optional[str] = None      # kode error bila gagal (mis. scp_failed)
+    detail: Optional[str] = None
+
+class TicketRecordingFetch(BaseModel):
+    id: str
+    total: int
+    succeeded: int
+    failed: int
+    recordings: List[RecordingFile]
+
 class TicketList(BaseModel):
     total: int
     items: List[Ticket]

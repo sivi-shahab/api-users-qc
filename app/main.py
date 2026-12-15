@@ -1,5 +1,6 @@
 from fastapi import FastAPI, HTTPException, Depends, Response, Header,  Path, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from uuid import uuid4
 from datetime import datetime
@@ -7,12 +8,15 @@ from pydantic import BaseModel
 from .settings import settings
 from .database import Base, engine, SessionLocal
 from .models import User
-from .schemas import LoginRequest, TokenResponse, MeResponse, Ticket, TicketList, TicketRecordingList
+from .schemas import LoginRequest, TokenResponse, MeResponse, Ticket, TicketList, TicketRecordingList, TicketRecordingFetch
 from .security import verify_password, create_access_token
+from .recording import fetch_recording_wav, RecordingError
+from concurrent.futures import ThreadPoolExecutor
 from .deps import get_db, get_current_user, oauth2_scheme, revoke, require_admin
 from typing import List, Optional
 from sqlalchemy import text, bindparam
 from math import ceil
+from collections import Counter
 # =============================================================================
 from datetime import date
 
@@ -251,6 +255,71 @@ def list_history_tickets(
         "total_pages": total_pages,
         "items": formatted_items
     }
+
+MAX_RECORDINGS_PER_REQUEST = 20
+RECORDING_WORKERS = 4
+
+
+def _fetch_one(tiket_id: str, file_path: str, name: str) -> dict:
+    item = {"tiket_id": tiket_id, "file_path": file_path}
+    try:
+        wav = fetch_recording_wav(name, file_path)
+        return {**item, "ok": True, "wav_path": str(wav)}
+    except RecordingError as e:
+        return {**item, "ok": False, "error": e.code, "detail": e.message[:300]}
+    except Exception as e:  # jangan sampai satu file menjatuhkan seluruh request
+        return {**item, "ok": False, "error": "unexpected", "detail": str(e)[:300]}
+
+
+@app.post("/ticket-recording/{id}", response_model=TicketRecordingFetch)
+def fetch_ticket_recordings(
+    id: str = Path(..., description="id (persis). Semua file_path dari semua tiket_id-nya diambil."),
+    db: Session = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    """Ambil semua file_path milik `id`, SCP dari server rekaman, konversi ke .wav,
+    simpan di RECORDING_OUT_DIR (default /data/tmp) sebagai {tiket_id}.wav
+    (bila satu tiket_id punya >1 file: {tiket_id}_1.wav, {tiket_id}_2.wav, ...).
+    Idempoten: WAV yang sudah ada & valid tidak diambil ulang.
+    """
+    rows = db.execute(text("""
+        SELECT DISTINCT tiket_id, file_path
+        FROM dashboard.recording_tms_api
+        WHERE id = :id AND file_path IS NOT NULL AND file_path <> ''
+        ORDER BY tiket_id, file_path
+    """), {"id": id}).mappings().all()
+    db.close()  # lepas koneksi ke pool; proses di bawah bisa makan waktu
+
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"Tidak ada rekaman untuk id '{id}'")
+    if len(rows) > MAX_RECORDINGS_PER_REQUEST:
+        raise HTTPException(
+            status_code=413,
+            detail=f"id '{id}' punya {len(rows)} rekaman (maks {MAX_RECORDINGS_PER_REQUEST} per request)",
+        )
+
+    # nama file: {tiket_id}.wav; jika satu tiket_id punya beberapa file -> {tiket_id}_{n}.wav
+    per_tiket = Counter(r["tiket_id"] for r in rows)
+    seen: dict = {}
+    jobs = []
+    for r in rows:
+        t = r["tiket_id"] or ""
+        seen[t] = seen.get(t, 0) + 1
+        name = t if per_tiket[r["tiket_id"]] == 1 else f"{t}_{seen[t]}"
+        jobs.append((r["tiket_id"], r["file_path"], name))
+
+    with ThreadPoolExecutor(max_workers=RECORDING_WORKERS) as pool:
+        results = list(pool.map(lambda j: _fetch_one(*j), jobs))
+
+    succeeded = sum(1 for r in results if r["ok"])
+    body = {
+        "id": id, "total": len(results), "succeeded": succeeded,
+        "failed": len(results) - succeeded, "recordings": results,
+    }
+    if succeeded == 0:  # semua gagal (mis. SCP/konfigurasi bermasalah): jangan lapor 200
+        return JSONResponse(status_code=502, content=body)
+    return body
+
 
 @app.get("/tickets/{tiket_id}", response_model=Ticket)
 def get_ticket_by_id(
