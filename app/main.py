@@ -10,7 +10,7 @@ from .database import Base, engine, SessionLocal
 from .models import User
 from .schemas import LoginRequest, TokenResponse, MeResponse, Ticket, TicketList, TicketRecordingList, TicketRecordingFetch
 from .security import verify_password, create_access_token
-from .recording import fetch_recording_wav, RecordingError
+from .recording import fetch_recording_wav, RecordingError, start_cleanup_loop, stop_cleanup_loop
 from concurrent.futures import ThreadPoolExecutor
 from .deps import get_db, get_current_user, oauth2_scheme, revoke, require_admin
 from typing import List, Optional
@@ -62,6 +62,12 @@ def _extract_bearer(authorization: Optional[str]) -> Optional[str]:
 def on_startup():
     with SessionLocal() as db:
         ensure_seed(db)
+    start_cleanup_loop()
+
+
+@app.on_event("shutdown")
+def on_shutdown():
+    stop_cleanup_loop()
 
 @app.post("/admin/reseed")
 def admin_reseed(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):

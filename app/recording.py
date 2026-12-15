@@ -10,6 +10,7 @@ import shutil
 import stat
 import subprocess as sp
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -159,6 +160,10 @@ def fetch_recording_wav(tiket_id: str, file_path: str) -> Path:
         raise RecordingError("out_dir_unwritable", f"{out_dir}: {e}") from e
 
     if _is_valid_wav(final_wav):
+        try:
+            os.utime(final_wav)  # umur dihitung dari pemakaian terakhir (lihat cleanup)
+        except OSError:
+            pass
         log.info("[tiket=%s] WAV sudah ada & valid: %s", tiket_id, final_wav)
         return final_wav
     final_wav.unlink(missing_ok=True)  # sisa run gagal (0 byte / durasi 0)
@@ -176,3 +181,82 @@ def fetch_recording_wav(tiket_id: str, file_path: str) -> Path:
 
     log.info("[tiket=%s] OK -> %s", tiket_id, final_wav)
     return final_wav
+
+
+# ---------------------------------------------------------------------------
+# Pembersihan otomatis
+# ---------------------------------------------------------------------------
+# Hanya file {nama-aman}.wav langsung di RECORDING_OUT_DIR dan sisa folder kerja rec_*.
+# File/folder lain, symlink, dan subfolder lain TIDAK disentuh.
+_SAFE_WAV = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.wav$")
+
+
+def cleanup_old_recordings(max_age_hours: float | None = None, now: float | None = None) -> dict:
+    """Hapus .wav (dan folder kerja rec_* sisa crash) yang mtime-nya lebih tua dari
+    RECORDING_RETENTION_HOURS. Aman dijalankan bersamaan dari beberapa replika."""
+    hours = settings.RECORDING_RETENTION_HOURS if max_age_hours is None else max_age_hours
+    result = {"deleted": 0, "bytes": 0, "errors": 0}
+    out_dir = Path(settings.RECORDING_OUT_DIR)
+    if hours <= 0 or not out_dir.is_dir():
+        return result
+    cutoff = (time.time() if now is None else now) - hours * 3600
+
+    try:
+        entries = list(os.scandir(out_dir))
+    except OSError as e:
+        log.warning("Cleanup: gagal membaca %s: %s", out_dir, e)
+        result["errors"] += 1
+        return result
+
+    for entry in entries:
+        try:
+            if entry.is_symlink():
+                continue
+            st = entry.stat(follow_symlinks=False)
+            if st.st_mtime >= cutoff:
+                continue
+            if entry.is_file(follow_symlinks=False) and _SAFE_WAV.match(entry.name):
+                os.unlink(entry.path)
+                result["bytes"] += st.st_size
+            elif entry.is_dir(follow_symlinks=False) and entry.name.startswith("rec_"):
+                shutil.rmtree(entry.path)
+            else:
+                continue
+            result["deleted"] += 1
+        except FileNotFoundError:
+            continue  # sudah dihapus replika lain
+        except OSError as e:
+            result["errors"] += 1
+            log.warning("Cleanup: gagal menghapus %s: %s", entry.path, e)
+
+    if result["deleted"] or result["errors"]:
+        log.info("Cleanup %s: hapus %d file (%d bytes), error %d, batas umur %.1f jam",
+                 out_dir, result["deleted"], result["bytes"], result["errors"], hours)
+    return result
+
+
+_stop = threading.Event()
+_thread: threading.Thread | None = None
+
+
+def _cleanup_loop() -> None:
+    while not _stop.is_set():
+        try:
+            cleanup_old_recordings()
+        except Exception:  # loop tidak boleh mati
+            log.exception("Cleanup: error tak terduga")
+        _stop.wait(max(settings.RECORDING_CLEANUP_INTERVAL_MIN, 0.01) * 60)
+
+
+def start_cleanup_loop() -> None:
+    """Jalankan pembersihan sekarang lalu berulang tiap RECORDING_CLEANUP_INTERVAL_MIN."""
+    global _thread
+    if settings.RECORDING_RETENTION_HOURS <= 0 or (_thread and _thread.is_alive()):
+        return
+    _stop.clear()
+    _thread = threading.Thread(target=_cleanup_loop, name="recording-cleanup", daemon=True)
+    _thread.start()
+
+
+def stop_cleanup_loop() -> None:
+    _stop.set()

@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     RECORDING_SCP_RETRIES: int = 2         # total percobaan = retries + 1
     RECORDING_TIMEOUT_SEC: int = 120       # per proses scp / ffmpeg
     RECORDING_MIN_DURATION_SEC: float = 0.5  # butuh ffprobe
+    RECORDING_RETENTION_HOURS: float = 12    # .wav lebih tua dari ini dihapus otomatis; 0 = nonaktif
+    RECORDING_CLEANUP_INTERVAL_MIN: float = 30  # jeda antar pembersihan
 
     # NIP yang boleh memanggil endpoint /admin/* (dipisah koma). Kosong = tidak ada.
     ADMIN_NIPS: str = ""

@@ -82,6 +82,7 @@ cp .env.example .env
 | `RECORDING_REMOTE_HOST` / `RECORDING_REMOTE_USER` / `RECORDING_SSH_KEY` | no | empty | Server rekaman & SSH key untuk `app/recording.py`; kosong = fungsi mengembalikan error `not_configured` |
 | `RECORDING_OUT_DIR` | no | `/data/tmp` | Tujuan file `{tiket_id}.wav`. Di k8s mount volume yang writable uid 10001 |
 | `RECORDING_WAV_SR` / `RECORDING_WAV_AC` | no | `16000` / `1` | Format WAV hasil ffmpeg |
+| `RECORDING_RETENTION_HOURS` / `RECORDING_CLEANUP_INTERVAL_MIN` | no | `12` / `30` | `.wav` older than this (by mtime; reuse refreshes it) are deleted automatically, at startup and every N minutes. `0` disables. Only `*.wav` and stale `rec_*` work dirs directly in `RECORDING_OUT_DIR` are touched, so use a dedicated directory |
 | `RECORDING_SCP_RETRIES` / `RECORDING_TIMEOUT_SEC` / `RECORDING_MIN_DURATION_SEC` | no | `2` / `120` / `0.5` | Retry scp, timeout per proses, durasi minimum (butuh ffprobe) |
 
 The app fails fast at import time if `JWT_SECRET` or `DATABASE_URL` are missing.
