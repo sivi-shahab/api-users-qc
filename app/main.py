@@ -1,6 +1,6 @@
 from fastapi import FastAPI, HTTPException, Depends, Response, Header,  Path, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session
 from uuid import uuid4
 from datetime import datetime
@@ -10,7 +10,7 @@ from .database import Base, engine, SessionLocal
 from .models import User
 from .schemas import LoginRequest, TokenResponse, MeResponse, Ticket, TicketList, TicketRecordingList, TicketRecordingFetch
 from .security import verify_password, create_access_token
-from .recording import fetch_recording_wav, RecordingError, start_cleanup_loop, stop_cleanup_loop
+from .recording import fetch_recording_wav, RecordingError, start_cleanup_loop, stop_cleanup_loop, resolve_wav
 from concurrent.futures import ThreadPoolExecutor
 from .deps import get_db, get_current_user, oauth2_scheme, revoke, require_admin
 from typing import List, Optional
@@ -325,6 +325,20 @@ def fetch_ticket_recordings(
     if succeeded == 0:  # semua gagal (mis. SCP/konfigurasi bermasalah): jangan lapor 200
         return JSONResponse(status_code=502, content=body)
     return body
+
+
+@app.get("/ticket-recording/download/{filename}", response_class=FileResponse)
+def download_ticket_recording(
+    filename: str = Path(..., description="Nama file .wav dari wav_path, mis. T1.wav atau T2_1.wav"),
+    _user: User = Depends(get_current_user),
+):
+    """Unduh satu .wav hasil POST /ticket-recording/{id}. 404 bila belum diambil atau sudah
+    dihapus otomatis (panggil POST lagi)."""
+    path = resolve_wav(filename)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Rekaman tidak ditemukan atau sudah dihapus")
+    return FileResponse(path, media_type="audio/wav", filename=filename,
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/tickets/{tiket_id}", response_model=Ticket)

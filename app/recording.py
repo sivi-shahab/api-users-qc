@@ -191,6 +191,24 @@ def fetch_recording_wav(tiket_id: str, file_path: str) -> Path:
 _SAFE_WAV = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\.wav$")
 
 
+def resolve_wav(filename: str) -> Path | None:
+    """Path berkas .wav biasa di RECORDING_OUT_DIR, atau None. Nama dengan '/' / '..' dan
+    symlink ditolak. Memperbarui mtime agar berkas yang sedang dipakai tidak dibersihkan."""
+    if len(filename) > 133 or not _SAFE_WAV.match(filename):
+        return None
+    path = Path(settings.RECORDING_OUT_DIR) / filename
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return None
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    try:
+        os.utime(path)
+    except OSError:
+        pass
+    return path
+
+
 def cleanup_old_recordings(max_age_hours: float | None = None, now: float | None = None) -> dict:
     """Hapus .wav (dan folder kerja rec_* sisa crash) yang mtime-nya lebih tua dari
     RECORDING_RETENTION_HOURS. Aman dijalankan bersamaan dari beberapa replika."""

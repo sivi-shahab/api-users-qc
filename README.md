@@ -217,6 +217,12 @@ existing WAV is not fetched again. Up to 4 files run in parallel, max 20 per req
 `404` if the `id` has no recording, `413` if more than 20, `401` without a token.
 Needs `RECORDING_*` env (see Configuration) and a writable `RECORDING_OUT_DIR`.
 
+### `GET /ticket-recording/download/{filename}` 🔒
+Downloads one `.wav` produced by the POST above (`filename` = basename of `wav_path`)
+as `audio/wav`; range requests are supported. `404` if it does not exist or was already
+auto-deleted (POST again). Downloading refreshes the file's age. The QC dashboard does
+not use this: its backend reads `RECORDING_OUT_DIR` through a shared volume.
+
 ### `GET /tickets/{tiket_id}`
 Exact match on `tiket_id`. → `Ticket`, or `404` if not found.
 
