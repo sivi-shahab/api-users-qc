@@ -1,5 +1,6 @@
 """(Opsional) Kontrak App B <-> App C lewat folder bersama, memakai modul ASLI App B.
 Butuh: modul audio_playback.py App B di PYTHONPATH + env AUDIO_*; dijalankan oleh run.sh bila APPB_MODULE diset."""
+import os
 import sys
 import requests
 import audio_playback as ap
@@ -16,7 +17,7 @@ check("App B: kepemilikan berkas cocok", all(ap.belongs_to(i["filename"], ids) f
 data = open(ap.resolve("T2_1.wav"), "rb").read()
 check("App B: bisa membaca isi WAV", data[:4] == b"RIFF", data[:4])
 base = ap._base_url()
-tok = requests.post(base + "/auth/login", json={"nip": "22050660", "password": "admin123"}).json()["access_token"]
+tok = requests.post(base + "/auth/login", json={"nip": os.environ["AUDIO_RECORDING_API_NIP"], "password": os.environ["AUDIO_RECORDING_API_PASSWORD"]}).json()["access_token"]
 r = requests.get(base + "/ticket-recording/download/T2_1.wav", headers={"Authorization": "Bearer " + tok})
 check("isi download identik dengan berkas di folder bersama", r.status_code == 200 and r.content == data, r.status_code)
 print("\nSEMUA LULUS" if not fails else f"\n{len(fails)} GAGAL: {fails}")

@@ -10,7 +10,7 @@ def check(n, cond, i=""):
     if not cond: fails.append(n)
 
 check("POST tanpa token -> 401", c.post("/ticket-recording/A1").status_code == 401)
-tok = c.post("/auth/login", json={"nip": "22050660", "password": "admin123"}).json()["access_token"]
+tok = c.post("/auth/login", json={"nip": "22050660", "password": os.environ["E2E_ADMIN_PASSWORD"]}).json()["access_token"]
 H = {"Authorization": "Bearer " + tok}
 
 r = c.post("/ticket-recording/A1", headers=H); b = r.json()

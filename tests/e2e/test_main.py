@@ -1,5 +1,5 @@
 """E2E utama api-users-qc (auth, CORS, SAST, seed, reseed). Argumen fase: 1 = awal, 2 = setelah restart."""
-import os, sys, time, uuid
+import os, secrets, sys, time, uuid
 from datetime import datetime, timedelta, timezone
 import httpx
 from jose import jwt
@@ -13,8 +13,11 @@ bc = CryptContext(schemes=["bcrypt"])
 BASE = os.environ.get("BASE", "http://api-users-qc:8008")
 SECRET = os.environ["JWT_SECRET"]
 ALLOWED, BLOCKED = "http://10.158.32.26:3000", ["http://evil.example", "https://dashboard-vctx.bankmega.local"]
-NIP, PWD = "22050660", "admin123"   # NIP di ADMIN_NIPS
-USER_NIP, USER_PWD, NEW_PWD = "21050659", "syafi659", "PasswordBaru!1"
+# Password seed dari env (harus sama dengan password awal di app/seed.py); tidak disimpan di repo.
+NIP, PWD = "22050660", os.environ["E2E_ADMIN_PASSWORD"]   # NIP di ADMIN_NIPS
+USER_NIP, USER_PWD = "21050659", os.environ["E2E_USER_PASSWORD"]
+# Password uji yang dibuat acak setiap run.
+NEW_PWD, WRONG_PWD = secrets.token_urlsafe(12), secrets.token_urlsafe(12)
 c = httpx.Client(base_url=BASE, timeout=20, trust_env=False)
 fails = []
 
@@ -49,7 +52,7 @@ check("openapi: /qc-result-logs/download (n8n) sudah hilang", "/qc-result-logs/d
 check("GET /qc-result-logs/download -> 404", c.get("/qc-result-logs/download?nama_file=x.xlsx").status_code == 404)
 
 # auth
-r = c.post("/auth/login", json={"nip": NIP, "password": "salah"})
+r = c.post("/auth/login", json={"nip": NIP, "password": WRONG_PWD})
 check("login password salah -> 401", r.status_code == 401, r.status_code)
 r = c.post("/auth/login", json={"nip": NIP, "password": PWD})
 check("login benar -> 200", r.status_code == 200, r.text)
@@ -129,7 +132,7 @@ check("openapi: /qc-result-logs/download (n8n) sudah hilang", "/qc-result-logs/d
 check("GET /qc-result-logs/download -> 404", c.get("/qc-result-logs/download?nama_file=x.xlsx").status_code == 404)
 
 # auth
-r = c.post("/auth/login", json={"nip": NIP, "password": "salah"})
+r = c.post("/auth/login", json={"nip": NIP, "password": WRONG_PWD})
 check("login password salah -> 401", r.status_code == 401, r.status_code)
 r = c.post("/auth/login", json={"nip": NIP, "password": PWD})
 check("login benar -> 200", r.status_code == 200, r.text)

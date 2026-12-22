@@ -18,6 +18,12 @@ cleanup() {
   docker rmi "$IMG" "$TIMG" >/dev/null 2>&1
 }
 trap cleanup EXIT
+# Password seed (lihat app/seed.py) wajib dari env, tidak disimpan di repo:
+#   E2E_ADMIN_PASSWORD=... E2E_USER_PASSWORD=... tests/e2e/run.sh
+: "${E2E_ADMIN_PASSWORD:?isi E2E_ADMIN_PASSWORD (password awal admin 22050660)}"
+: "${E2E_USER_PASSWORD:?isi E2E_USER_PASSWORD (password awal user 21050659)}"
+export E2E_ADMIN_PASSWORD E2E_USER_PASSWORD
+CREDENV=(-e E2E_ADMIN_PASSWORD -e E2E_USER_PASSWORD)   # tanpa nilai: diteruskan dari env, tidak muncul di daftar proses
 step() { echo; echo "=== $* ==="; }
 run_suite() { "$@" || FAILED=1; }
 
@@ -55,14 +61,14 @@ docker exec -u 0 "$ID-rec" sh -c 'cd /data/tmp && ln -sf /etc/passwd link.wav &&
 T() { docker run --rm --network "$NET" -v "$HERE:/t:ro" "$@"; }
 
 step "suite utama, fase 1"
-run_suite T "${MAINENV[@]}" "$TIMG" python /t/test_main.py 1
+run_suite T "${MAINENV[@]}" "${CREDENV[@]}" "$TIMG" python /t/test_main.py 1
 step "restart app, fase 2"
 docker restart "$ID-main" >/dev/null; sleep 9
-run_suite T "${MAINENV[@]}" "$TIMG" python /t/test_main.py 2
+run_suite T "${MAINENV[@]}" "${CREDENV[@]}" "$TIMG" python /t/test_main.py 2
 step "seed fallback (sqlite) + jumlah baris Postgres"
 run_suite docker run --rm --network "$NET" "${MAINENV[@]}" -e PYTHONPATH=/app -w /app -v "$HERE:/t:ro" "$IMG" python /t/test_seed_fallback.py
 step "rekaman: GET/POST /ticket-recording + download"
-run_suite T -e BASE=http://api-users-qc-rec:8008 "$TIMG" python /t/test_recording.py
+run_suite T "${CREDENV[@]}" -e BASE=http://api-users-qc-rec:8008 "$TIMG" python /t/test_recording.py
 
 if [ -n "${APPB_MODULE:-}" ] && [ -f "$APPB_MODULE" ]; then
   step "kontrak App B (modul asli), folder bersama read-only, uid lain"
@@ -70,7 +76,7 @@ if [ -n "${APPB_MODULE:-}" ] && [ -f "$APPB_MODULE" ]; then
   run_suite docker run --rm --network "$NET" -u 12345 -v "$W/out:/data/tmp:ro" -v "$W/b:/b:ro" -w /b \
     -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=/b -e NO_PROXY="*" -e no_proxy="*" \
     -e AUDIO_RECORDING_API_BASE_URL=http://api-users-qc-rec:8008 -e AUDIO_RECORDING_API_NIP=22050660 \
-    -e AUDIO_RECORDING_API_PASSWORD=admin123 -e AUDIO_PLAYBACK_DIR=/data/tmp "$TIMG" python /b/test_appb_contract.py
+    -e AUDIO_RECORDING_API_PASSWORD="$E2E_ADMIN_PASSWORD" -e AUDIO_PLAYBACK_DIR=/data/tmp "$TIMG" python /b/test_appb_contract.py
 else
   echo; echo "(lewati kontrak App B: set APPB_MODULE=/path/ke/audio_playback.py untuk menjalankannya)"
 fi
