@@ -23,7 +23,9 @@ trap cleanup EXIT
 : "${E2E_ADMIN_PASSWORD:?isi E2E_ADMIN_PASSWORD (password awal admin 22050660)}"
 : "${E2E_USER_PASSWORD:?isi E2E_USER_PASSWORD (password awal user 21050659)}"
 export E2E_ADMIN_PASSWORD E2E_USER_PASSWORD
-CREDENV=(-e E2E_ADMIN_PASSWORD -e E2E_USER_PASSWORD)
+E2E_NEW_PASSWORD="$(head -c 18 /dev/urandom | base64 | tr -d '=+/')"   # password uji acak, sama di fase 1 dan 2
+export E2E_NEW_PASSWORD
+CREDENV=(-e E2E_ADMIN_PASSWORD -e E2E_USER_PASSWORD -e E2E_NEW_PASSWORD)
 TESTENV=(-e E2E_ALLOWED_ORIGIN=http://10.158.32.26:3000 -e E2E_BLOCKED_ORIGIN=http://evil.example)   # tanpa nilai: diteruskan dari env, tidak muncul di daftar proses
 step() { echo; echo "=== $* ==="; }
 run_suite() { "$@" || FAILED=1; }

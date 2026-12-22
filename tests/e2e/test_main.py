@@ -2,7 +2,7 @@
 import os, secrets, sys, time, uuid
 from datetime import datetime, timedelta, timezone
 import httpx
-from jose import jwt
+import jwt
 from sqlalchemy import create_engine, text
 from passlib.context import CryptContext
 
@@ -26,8 +26,8 @@ ALLOWED, BLOCKED = os.environ["E2E_ALLOWED_ORIGIN"], [os.environ["E2E_BLOCKED_OR
 # Password seed dari env (harus sama dengan password awal di app/seed.py); tidak disimpan di repo.
 NIP, PWD = "22050660", os.environ["E2E_ADMIN_PASSWORD"]   # NIP di ADMIN_NIPS
 USER_NIP, USER_PWD = "21050659", os.environ["E2E_USER_PASSWORD"]
-# Password uji yang dibuat acak setiap run.
-NEW_PWD, WRONG_PWD = secrets.token_urlsafe(12), secrets.token_urlsafe(12)
+# NEW_PWD harus sama di fase 1 dan 2 (proses terpisah): dibuat acak sekali oleh run.sh. WRONG_PWD cukup acak per proses.
+NEW_PWD, WRONG_PWD = os.environ["E2E_NEW_PASSWORD"], secrets.token_urlsafe(12)
 c = httpx.Client(base_url=BASE, timeout=20, trust_env=False)
 fails = []
 
@@ -73,7 +73,7 @@ check("/me tanpa token -> 401", c.get("/me").status_code == 401)
 now = datetime.now(timezone.utc)
 expired = jwt.encode({"sub": NIP, "jti": str(uuid.uuid4()), "iat": now - timedelta(hours=2),
                       "exp": now - timedelta(hours=1)}, SECRET, algorithm="HS256")
-check("/me token kedaluwarsa -> 401 (exp divalidasi jose; exp_ts memang tak perlu)",
+check("/me token kedaluwarsa -> 401 (exp divalidasi PyJWT; exp_ts memang tak perlu)",
       c.get("/me", headers=bearer(expired)).status_code == 401)
 forged = jwt.encode({"sub": NIP, "jti": "x", "exp": now + timedelta(hours=1)}, "bukan-secret", algorithm="HS256")
 check("/me token secret salah -> 401", c.get("/me", headers=bearer(forged)).status_code == 401)
@@ -153,7 +153,7 @@ check("/me tanpa token -> 401", c.get("/me").status_code == 401)
 now = datetime.now(timezone.utc)
 expired = jwt.encode({"sub": NIP, "jti": str(uuid.uuid4()), "iat": now - timedelta(hours=2),
                       "exp": now - timedelta(hours=1)}, SECRET, algorithm="HS256")
-check("/me token kedaluwarsa -> 401 (exp divalidasi jose; exp_ts memang tak perlu)",
+check("/me token kedaluwarsa -> 401 (exp divalidasi PyJWT; exp_ts memang tak perlu)",
       c.get("/me", headers=bearer(expired)).status_code == 401)
 forged = jwt.encode({"sub": NIP, "jti": "x", "exp": now + timedelta(hours=1)}, "bukan-secret", algorithm="HS256")
 check("/me token secret salah -> 401", c.get("/me", headers=bearer(forged)).status_code == 401)

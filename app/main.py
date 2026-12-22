@@ -21,7 +21,8 @@ from collections import Counter
 from datetime import date
 
 
-from jose import jwt, JWTError, ExpiredSignatureError
+import jwt
+from jwt import ExpiredSignatureError, PyJWTError
 
 
 PAGE_DESC = "Nomor halaman (1-based)"
@@ -104,7 +105,7 @@ def logout(
         return {"message": "Logged out", "revoked_jti": jti, "sub": sub, "exp": exp_ts}
     except ExpiredSignatureError:
         return {"message": "Token sudah kedaluwarsa (dianggap logged out)"}
-    except JWTError:
+    except PyJWTError:
         raise HTTPException(400, detail="Token tidak valid")
 
 @app.get("/me", response_model=MeResponse)

@@ -1,6 +1,7 @@
 from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
-from jose import jwt, JWTError
+import jwt
+from jwt import PyJWTError
 from sqlalchemy.orm import Session
 
 from .database import SessionLocal
@@ -38,7 +39,7 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         jti = payload.get("jti")
         if not nip or not jti or is_revoked(jti):
             raise exc
-    except JWTError:
+    except PyJWTError:
         raise exc
     user = db.query(User).filter(User.nip == nip).first()
     if not user:
