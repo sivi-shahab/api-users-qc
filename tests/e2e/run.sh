@@ -12,7 +12,7 @@ FAILED=0
 cleanup() {
   docker rm -f "$ID-main" "$ID-rec" "$PG" >/dev/null 2>&1
   docker network rm "$NET" >/dev/null 2>&1
-  # berkas hasil app dimiliki uid 10001: hapus lewat container sebelum image dihapus
+  # berkas hasil app dimiliki uid 101: hapus lewat container sebelum image dihapus
   docker run --rm -u 0 -v "$W:/w" "$IMG" rm -rf /w/out /w/remote /w/b >/dev/null 2>&1
   rm -rf "$W" 2>/dev/null
   docker rmi "$IMG" "$TIMG" >/dev/null 2>&1
@@ -25,7 +25,7 @@ HP="${http_proxy:-${https_proxy:-}}"; SP="${https_proxy:-$HP}"
 BARGS=(); [ -n "$HP" ] && BARGS+=(--build-arg "http_proxy=$HP" --build-arg "https_proxy=$SP")
 step "build image"
 docker build -q "${BARGS[@]}" -t "$IMG" "$ROOT" >/dev/null || { echo "build gagal"; exit 1; }
-printf 'FROM %s\nUSER root\nRUN pip install -q httpx==0.28.1 requests\nUSER 10001\n' "$IMG" | docker build -q "${BARGS[@]}" -t "$TIMG" - >/dev/null || { echo "build image tes gagal"; exit 1; }
+printf 'FROM %s\nUSER root\nRUN pip install -q httpx==0.28.1 requests\nUSER appuser\n' "$IMG" | docker build -q "${BARGS[@]}" -t "$TIMG" - >/dev/null || { echo "build image tes gagal"; exit 1; }
 
 step "siapkan Postgres + data"
 docker network create "$NET" >/dev/null
