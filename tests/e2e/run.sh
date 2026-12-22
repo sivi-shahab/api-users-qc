@@ -23,7 +23,8 @@ trap cleanup EXIT
 : "${E2E_ADMIN_PASSWORD:?isi E2E_ADMIN_PASSWORD (password awal admin 22050660)}"
 : "${E2E_USER_PASSWORD:?isi E2E_USER_PASSWORD (password awal user 21050659)}"
 export E2E_ADMIN_PASSWORD E2E_USER_PASSWORD
-CREDENV=(-e E2E_ADMIN_PASSWORD -e E2E_USER_PASSWORD)   # tanpa nilai: diteruskan dari env, tidak muncul di daftar proses
+CREDENV=(-e E2E_ADMIN_PASSWORD -e E2E_USER_PASSWORD)
+TESTENV=(-e E2E_ALLOWED_ORIGIN=http://10.158.32.26:3000 -e E2E_BLOCKED_ORIGIN=http://evil.example)   # tanpa nilai: diteruskan dari env, tidak muncul di daftar proses
 step() { echo; echo "=== $* ==="; }
 run_suite() { "$@" || FAILED=1; }
 
@@ -61,10 +62,10 @@ docker exec -u 0 "$ID-rec" sh -c 'cd /data/tmp && ln -sf /etc/passwd link.wav &&
 T() { docker run --rm --network "$NET" -v "$HERE:/t:ro" "$@"; }
 
 step "suite utama, fase 1"
-run_suite T "${MAINENV[@]}" "${CREDENV[@]}" "$TIMG" python /t/test_main.py 1
+run_suite T "${MAINENV[@]}" "${CREDENV[@]}" "${TESTENV[@]}" -e BASE=http://api-users-qc:8008 "$TIMG" python /t/test_main.py 1
 step "restart app, fase 2"
 docker restart "$ID-main" >/dev/null; sleep 9
-run_suite T "${MAINENV[@]}" "${CREDENV[@]}" "$TIMG" python /t/test_main.py 2
+run_suite T "${MAINENV[@]}" "${CREDENV[@]}" "${TESTENV[@]}" -e BASE=http://api-users-qc:8008 "$TIMG" python /t/test_main.py 2
 step "seed fallback (sqlite) + jumlah baris Postgres"
 run_suite docker run --rm --network "$NET" "${MAINENV[@]}" -e PYTHONPATH=/app -w /app -v "$HERE:/t:ro" "$IMG" python /t/test_seed_fallback.py
 step "rekaman: GET/POST /ticket-recording + download"

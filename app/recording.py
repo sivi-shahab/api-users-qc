@@ -209,6 +209,23 @@ def resolve_wav(filename: str) -> Path | None:
     return path
 
 
+def _delete_if_expired(entry: os.DirEntry, cutoff: float) -> int | None:
+    """Hapus .wav atau folder kerja rec_* yang mtime-nya sebelum `cutoff`.
+    Mengembalikan byte yang dibebaskan (0 untuk folder), atau None bila entri dilewati."""
+    if entry.is_symlink():
+        return None
+    st = entry.stat(follow_symlinks=False)
+    if st.st_mtime >= cutoff:
+        return None
+    if entry.is_file(follow_symlinks=False) and _SAFE_WAV.match(entry.name):
+        os.unlink(entry.path)
+        return st.st_size
+    if entry.is_dir(follow_symlinks=False) and entry.name.startswith("rec_"):
+        shutil.rmtree(entry.path)
+        return 0
+    return None
+
+
 def cleanup_old_recordings(max_age_hours: float | None = None, now: float | None = None) -> dict:
     """Hapus .wav (dan folder kerja rec_* sisa crash) yang mtime-nya lebih tua dari
     RECORDING_RETENTION_HOURS. Aman dijalankan bersamaan dari beberapa replika."""
@@ -228,24 +245,16 @@ def cleanup_old_recordings(max_age_hours: float | None = None, now: float | None
 
     for entry in entries:
         try:
-            if entry.is_symlink():
-                continue
-            st = entry.stat(follow_symlinks=False)
-            if st.st_mtime >= cutoff:
-                continue
-            if entry.is_file(follow_symlinks=False) and _SAFE_WAV.match(entry.name):
-                os.unlink(entry.path)
-                result["bytes"] += st.st_size
-            elif entry.is_dir(follow_symlinks=False) and entry.name.startswith("rec_"):
-                shutil.rmtree(entry.path)
-            else:
-                continue
-            result["deleted"] += 1
+            freed = _delete_if_expired(entry, cutoff)
         except FileNotFoundError:
             continue  # sudah dihapus replika lain
         except OSError as e:
             result["errors"] += 1
             log.warning("Cleanup: gagal menghapus %s: %s", entry.path, e)
+            continue
+        if freed is not None:
+            result["deleted"] += 1
+            result["bytes"] += freed
 
     if result["deleted"] or result["errors"]:
         log.info("Cleanup %s: hapus %d file (%d bytes), error %d, batas umur %.1f jam",

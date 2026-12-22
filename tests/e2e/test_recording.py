@@ -2,24 +2,25 @@
 import os, sys
 import httpx
 
-B = os.environ.get("BASE", "http://api-users-qc-rec:8008")
+B = os.environ["BASE"]
 c = httpx.Client(base_url=B, timeout=30, trust_env=False)
+REC_A1 = "/ticket-recording/A1"
 fails = []
 def check(n, cond, i=""):
     print(("PASS " if cond else "FAIL ") + n + ("" if cond else f" -> {i}"))
     if not cond: fails.append(n)
 
-check("POST tanpa token -> 401", c.post("/ticket-recording/A1").status_code == 401)
+check("POST tanpa token -> 401", c.post(REC_A1).status_code == 401)
 tok = c.post("/auth/login", json={"nip": "22050660", "password": os.environ["E2E_ADMIN_PASSWORD"]}).json()["access_token"]
 H = {"Authorization": "Bearer " + tok}
 
-r = c.post("/ticket-recording/A1", headers=H); b = r.json()
+r = c.post(REC_A1, headers=H); b = r.json()
 check("A1 -> 200, total 4, 3 ok 1 gagal", r.status_code == 200 and b["total"] == 4 and b["succeeded"] == 3 and b["failed"] == 1, b)
 names = sorted(x["wav_path"] for x in b["recordings"] if x["ok"])
 check("nama: T1.wav, T2_1.wav, T2_2.wav di /data/tmp", names == ["/data/tmp/T1.wav", "/data/tmp/T2_1.wav", "/data/tmp/T2_2.wav"], names)
 bad = [x for x in b["recordings"] if not x["ok"]]
 check("T3 scp_failed, T4 (file_path NULL) tidak ikut", len(bad) == 1 and bad[0]["tiket_id"] == "T3" and bad[0]["error"] == "scp_failed", bad)
-r = c.post("/ticket-recording/A1", headers=H)
+r = c.post(REC_A1, headers=H)
 check("idempotent: panggilan kedua tetap 3 ok", r.status_code == 200 and r.json()["succeeded"] == 3, r.text)
 r = c.post("/ticket-recording/Z", headers=H);    check("semua gagal -> 502", r.status_code == 502, r.status_code)
 r = c.post("/ticket-recording/NONE", headers=H); check("id tak ada -> 404", r.status_code == 404, r.status_code)
